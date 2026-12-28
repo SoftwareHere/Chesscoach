@@ -3,7 +3,7 @@
  *
  * Extension points (App.*):
  *   guideSources   functions returning extra guides, shown after the built-in ones
- *   addMenu({ id, html(), bind(el) })        a band on the home screen
+ *   addMenu({ id, html(), bind(el) })        a card on the Home tab
  *   addScreen(prefix, (rest, el) => void)    a screen for #prefix-rest
  *   addPanel({ id, label, mount(el, api) })  a tab beside the board; mount may return a cleanup function
  *   store.use(adapter)                       mirror saved progress elsewhere
@@ -19,13 +19,16 @@ const App = {};
   const today = () => dayKey(new Date());
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
-  const setting = k => ({ bar: true, sound: true, theme: 'claret', name: '', ...(store.get('set', 'main') || {}) })[k];
+  const setting = k => ({ bar: true, sound: true, theme: 'meadow', look: 'auto', name: '', ...(store.get('set', 'main') || {}) })[k];
   const setSetting = (k, v) => { const { t, ...s } = store.get('set', 'main') || {}; store.put('set', 'main', { ...s, [k]: v }); dress(); };
 
   const STAR = on => `<svg class="star${on ? ' on' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.9 6.1 6.7.9-4.9 4.6 1.2 6.7-5.9-3.3-5.9 3.3 1.2-6.7L2.4 9.6l6.7-.9z"/></svg>`;
   const stars = n => `<span class="stars" role="img" aria-label="${plural(n, 'star')} of 3">${[1, 2, 3].map(i => STAR(i <= n)).join('')}</span>`;
   const MEDAL = m => `<svg class="medal m${m}" viewBox="0 0 24 24" role="img" aria-label="${MEDALS[m] || 'No'} medal"><path class="rib" d="M7 2h4l2 7H9zM17 2h-4l-2 7h4z"/><circle cx="12" cy="15.5" r="6"/><path class="pip" d="M9.3 15.5l2 2 3.4-3.8"/></svg>`;
-  const THEMES = [['claret', 'Claret', 1], ['slate', 'Slate', 2], ['walnut', 'Walnut', 3], ['harbour', 'Harbour', 4], ['print', 'Newsprint', 6]];
+  const TABS = [['home', 'Home'], ['play', 'Play'], ['puzzles', 'Puzzles'], ['trophies', 'Trophies'], ['settings', 'Settings']];
+  /* Which tab stays lit on the screens inside it. */
+  const INSIDE = { camp: 'home', lesson: 'home', event: 'play', friendly: 'play', game: 'play' };
+  const THEMES = [['meadow', 'Meadow', 1], ['claret', 'Claret', 1], ['slate', 'Slate', 2], ['walnut', 'Walnut', 3], ['harbour', 'Harbour', 4], ['print', 'Newsprint', 6]];
 
   // ---- small things --------------------------------------------------------
   let audio = null;
@@ -48,11 +51,23 @@ const App = {};
   }
   function dress() {
     const lv = store.level(store.xp()), th = THEMES.find(t => t[0] === setting('theme'));
-    document.body.dataset.board = th && th[2] <= lv ? th[0] : 'claret';
+    document.body.dataset.board = th && th[2] <= lv ? th[0] : 'meadow';
+    const look = { day: 'light', night: 'dark' }[setting('look')], root = document.documentElement;
+    if (look) root.dataset.theme = look; else delete root.dataset.theme;
+    document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.body).backgroundColor;
     const xp = store.xp(), a = store.levelAt(lv), b = store.levelAt(lv + 1);
     document.getElementById('lv').textContent = 'Level ' + lv;
     document.getElementById('lvbar').style.width = (xp - a) / (b - a) * 100 + '%';
     document.getElementById('lvchip').title = `${xp - a} of ${b - a} XP to level ${lv + 1}`;
+  }
+  /* A few leaves by day, fireflies by night. */
+  function flutter() {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const el = document.createElement('div'), any = n => Math.random() * n;
+    el.className = 'flutter';
+    el.innerHTML = Array.from({ length: 18 }, (x, i) => `<i style="left:${any(100)}%;--x:${any(160) - 80}px;--r:${any(500) - 250}deg;--d:${any(1.6)}s;--t:${3.4 + any(2)}s;--k:${i % 4}"><b></b></i>`).join('');
+    document.body.append(el);
+    setTimeout(() => el.remove(), 7200);
   }
   /* Run a change that earns something, then announce what came of it. */
   function reward(change) {
@@ -60,7 +75,7 @@ const App = {};
     change();
     const s = summary(store, GUIDES, today()), b = store.level(s.xp), r1 = titleFor(s.rating);
     for (const x of BADGES) if (!store.get('badge', x.id) && x.test(s)) { store.put('badge', x.id, { on: today() }); toast('Badge: ' + x.name, x.text, 'gold'); }
-    if (b > a) { const th = THEMES.find(t => t[2] === b); toast('Level ' + b, th ? `New board unlocked: ${th[1]}. Change it under Record.` : 'Keep going.', 'gold'); }
+    if (b > a) { const th = THEMES.find(t => t[2] === b); toast('Level ' + b, th ? `New board unlocked: ${th[1]}. Pick it in Settings.` : 'Keep going.', 'gold'); }
     if (r1 !== r0 && s.rating > 800) toast('New title', r1, 'gold');
     dress();
   }
@@ -76,91 +91,120 @@ const App = {};
   };
 
   // ---- routing -------------------------------------------------------------
-  let leave = null;
+  let leave = null, shown = null, settle = 0;
   const screens = {};
   const go = h => { if (location.hash === '#' + h) route(); else location.hash = h; };
   function route() {
     if (leave) { leave(); leave = null; }
-    const [head, ...rest] = (location.hash.slice(1) || 'home').split('-'), arg = rest.join('-');
-    const f = screens[head] || screens.home;
-    view.className = 's-' + (screens[head] ? head : 'home');
-    leave = f(arg, view) || null;
-    document.querySelectorAll('nav a').forEach(a => a.toggleAttribute('aria-current', a.getAttribute('href') === '#' + (location.hash.slice(1) || 'home')));
-    scrollTo(0, 0);
+    const here = location.hash.slice(1) || 'home', [first, ...rest] = here.split('-'), arg = rest.join('-');
+    const head = first === 'record' ? 'trophies' : screens[first] ? first : 'home', fresh = shown !== here;
+    shown = here;
+    view.className = 's-' + head;
+    document.body.classList.toggle('atboard', head === 'lesson' || head === 'game');
+    leave = screens[head](arg, view) || null;
+    document.querySelectorAll('#nav a').forEach(a => { if (a.dataset.tab === (INSIDE[head] || head)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    if (!fresh) return;
+    view.scrollTop = 0;
+    view.focus({ preventScroll: true });
+    view.classList.add('enter');
+    clearTimeout(settle); settle = setTimeout(() => view.classList.remove('enter'), 1100);
   }
+  const top = (title, back, more) => `<header class="top">${back ? `<a class="round" href="#${back}" aria-label="Back">${ico('back')}</a>` : ''}<h1>${esc(title)}</h1>${more || ''}</header>`;
 
   // ---- home ----------------------------------------------------------------
   function nextUp() {
     const A = store.list('active').filter(a => a.on).sort((a, b) => b.t - a.t)[0];
     if (A) {
-      if (A.type === 'lesson') { const f = findLesson(A.lesson); if (f) return { href: 'lesson-' + A.lesson, label: 'Continue lesson', what: f.lesson.name }; }
-      if (A.type === 'event') return { href: 'game-event', label: 'Continue your game', what: `against ${A.game.opp.name}` };
-      if (A.type === 'friendly') return { href: 'game-friendly', label: 'Continue your game', what: `against ${A.game.opp.name}` };
+      if (A.type === 'lesson') { const f = findLesson(A.lesson); if (f) return { href: 'lesson-' + A.lesson, label: 'Continue', what: f.lesson.name }; }
+      if (A.type === 'event') return { href: 'game-event', label: 'Continue', what: `Your game against ${A.game.opp.name}` };
+      if (A.type === 'friendly') return { href: 'game-friendly', label: 'Continue', what: `Your game against ${A.game.opp.name}` };
     }
     const open = EVENTS.findIndex((e, i) => eventOpen(store, i).open && !(store.get('event', e.id) || {}).medal);
-    if (open >= 0) return { href: 'event-' + EVENTS[open].id, label: 'Enter the event', what: EVENTS[open].name };
-    for (let i = 0; i < 4; i++) for (const g of GUIDES) if (!(store.get('lesson', g.lessons[i].id) || {}).stars) return { href: 'lesson-' + g.lessons[i].id, label: 'Start the next lesson', what: `${g.name}: ${g.lessons[i].name}` };
-    return { href: 'friendly', label: 'Play a friendly', what: 'You have finished every lesson' };
+    if (open >= 0) return { href: 'event-' + EVENTS[open].id, label: 'Join in', what: `You are invited to the ${EVENTS[open].name.replace(/^The /, '')}` };
+    for (let i = 0; i < 4; i++) for (const g of GUIDES) if (!(store.get('lesson', g.lessons[i].id) || {}).stars) return { href: 'lesson-' + g.lessons[i].id, label: 'Start', what: g.lessons[i].name, from: g.name };
+    return { href: 'friendly', label: 'Play a friendly', what: 'Every lesson finished. Time for a relaxed game' };
   }
 
   function guideCard(g) {
     const done = g.lessons.filter(l => (store.get('lesson', l.id) || {}).stars).length;
-    return `<a class="camp" href="#camp-${esc(g.id)}"><span class="art">${pieceSvg(PIECE_ART[g.piece] ? g.piece : 'n', true)}</span><b>${esc(g.name)}</b><span class="ab">${esc(g.about)}</span>
-      <span class="dots" role="img" aria-label="${done} of ${g.lessons.length} lessons done">${g.lessons.map(l => { const n = (store.get('lesson', l.id) || {}).stars || 0; return `<i class="d${n}"></i>`; }).join('')}</span></a>`;
+    return `<a class="set" href="#camp-${esc(g.id)}">${guideArt(g.id, g.piece)}<span class="cap"><b>${esc(g.name)}</b>
+      <span class="dots" role="img" aria-label="${done} of ${g.lessons.length} lessons done">${g.lessons.map(l => `<i class="d${(store.get('lesson', l.id) || {}).stars || 0}"></i>`).join('')}</span></span></a>`;
   }
+  /* The last seven days, a paw print for each solved puzzle. */
+  function week() {
+    const days = Array.from({ length: 7 }, (x, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return d; });
+    return `<ul class="week">${days.map((d, i) => { const on = !!(store.get('daily', dayKey(d)) || {}).done; return `<li class="${i === 6 ? 'now' : ''}">${paw(on)}<span aria-hidden="true">${d.toLocaleDateString('en', { weekday: 'narrow' })}</span><span class="sr">${d.toLocaleDateString('en', { weekday: 'long' })}: ${on ? 'solved' : 'not solved'}</span></li>`; }).join('')}</ul>`;
+  }
+  const levelBits = () => { const xp = store.xp(), lv = store.level(xp), a = store.levelAt(lv), b = store.levelAt(lv + 1); return { lv, part: (xp - a) / (b - a) * 100, left: b - xp }; };
 
   screens.home = (arg, el) => {
-    const r = store.rating(), up = nextUp(), s = summary(store, GUIDES, today());
-    const nextTitle = TITLES.find(t => t[0] > r);
+    const up = nextUp(), h = new Date().getHours(), hi = h < 5 || h >= 18 ? 'Good evening' : h < 12 ? 'Good morning' : 'Good afternoon', name = setting('name');
+    const z = dailyPuzzle(), solved = !!(store.get('daily', today()) || {}).done, L = levelBits(), n = store.streak(today());
     el.innerHTML = `
-      <section class="hero"><div class="in">
-        <div class="lead"><h1>${s.lessons || s.games ? 'Your season so far' : 'Learn chess by playing it'}</h1>
-          <p class="rate"><strong>${r}</strong><span><b>${titleFor(r)}</b>${nextTitle ? `<br>${nextTitle[0] - r} points to ${esc(nextTitle[1])}` : ''}</span></p>
-          <a class="btn go" href="#${up.href}">${esc(up.label)}</a><p class="what">${esc(up.what)}</p>
-          <ul class="tally"><li><b>${s.stars}</b> of 72 stars</li><li><b>${s.medals}</b> of 6 medals</li><li><b>${s.streak}</b> day streak</li></ul></div>
-        <div class="daily"><h2>Daily puzzle</h2><div id="pz"></div></div>
-      </div></section>
-      <section class="band tour"><div class="in"><h2>The circuit</h2><p>Six events, three rounds each. Lessons get you invited, medals get you to the next one.</p>
-        <ol class="events">${EVENTS.map((e, i) => {
-          const o = eventOpen(store, i), rec = store.get('event', e.id) || {}, boss = PLAYERS[e.field[2]], run = rec.run;
-          const note = !o.open ? (o.lessons ? `Finish ${plural(o.lessons, 'more lesson')}` : `Win a medal at ${o.prev.name}`) : run && run.results.length < 3 && run.results.length ? `Round ${run.results.length + 1} is next` : rec.medal ? 'Play again' : 'You are invited';
-          return `<li class="${o.open ? 'open' : 'shut'}"><a href="#event-${e.id}">${face(boss.look)}<b>${esc(e.name)}</b><span>${esc(boss.name)}, ${boss.rating}</span><em>${esc(note)}</em>${rec.medal ? MEDAL(rec.medal) : ''}</a></li>`;
-        }).join('')}</ol><p class="more"><a href="#friendly">Play a friendly game</a> against anyone you have met.</p></div></section>
-      <section class="band"><div class="in"><h2>Training guides</h2><p>Each lesson is a guided game, then a live game on the same theme.</p>
-        <div class="camps">${GUIDES.map(guideCard).join('')}</div></div></section>
-      ${App.menus.map(m => `<section class="band menu" id="menu-${m.id}">${m.html()}</section>`).join('')}`;
+      <section class="nook"><div class="hello"><h1>${hi}${name ? `, ${esc(name)}` : ''}</h1><p>${up.from ? `Next up is <b>${esc(up.what)}</b>, from ${esc(up.from)}.` : `${esc(up.what)}.`}</p>
+        <a class="btn go" href="#${up.href}">${esc(up.label)}</a></div>${scene()}</section>
+      <div class="desk"><section><h2>Your lessons</h2><div class="sets">${GUIDES.map(guideCard).join('')}</div></section>
+        <aside class="notes" aria-label="Today">
+          <a class="card note pz" href="#puzzles">${miniBoard(z.fen, z.fen.split(' ')[1] === 'b')}<span><b>Today’s puzzle</b><em>${solved ? 'Solved. See you tomorrow' : `${z.fen.split(' ')[1] === 'b' ? 'Black' : 'White'} to move`}</em></span></a>
+          <div class="card note"><b>${n ? `${plural(n, 'day')} in a row` : 'A fresh week'}</b>${week()}</div>
+          <a class="card note" href="#trophies"><b>Level ${L.lv}</b><span class="fill"><i style="--w:${L.part}%"></i></span><em>${L.left} XP to level ${L.lv + 1}</em></a>
+        </aside></div>
+      ${App.menus.map(m => `<section class="card menu" id="menu-${m.id}">${m.html()}</section>`).join('')}`;
     App.menus.forEach(m => m.bind && m.bind(document.getElementById('menu-' + m.id)));
-    return puzzleBox(document.getElementById('pz'), true);
+    return liven(el.querySelector('.scene'));
   };
+  /* Tap the cat and it opens an eye. The scene rests while it is scrolled away. */
+  function liven(svg) {
+    const c = svg.querySelector('.cat'); let t = 0;
+    c.addEventListener('click', () => { c.classList.add('peeking'); clearTimeout(t); t = setTimeout(() => c.classList.remove('peeking'), 1800); });
+    const eye = new IntersectionObserver(([e]) => svg.classList.toggle('rest', !e.isIntersecting));
+    eye.observe(svg);
+    return () => { clearTimeout(t); eye.disconnect(); };
+  }
 
   screens.camp = (id, el) => {
     const g = guides().find(x => x.id === id);
     if (!g) return void go('home');
-    el.innerHTML = `<section class="hero small"><div class="in"><div class="lead"><a class="back" href="#home">Back</a><h1>${esc(g.name)}</h1><p>${esc(g.about)}</p></div><span class="art">${pieceSvg(PIECE_ART[g.piece] ? g.piece : 'n', true)}</span></div></section>
-      <section class="band"><div class="in"><ol class="lessons">${g.lessons.map((l, i) => {
-        const rec = store.get('lesson', l.id) || {}, open = i === 0 || g.free || (store.get('lesson', g.lessons[i - 1].id) || {}).stars || rec.stars, act = store.get('active', 'lesson');
-        return `<li class="${open ? '' : 'shut'}"><div><h2>${esc(l.name)}</h2><p>${esc(l.idea)}</p></div>${rec.stars ? stars(rec.stars) : ''}
-          ${open ? `<a class="btn${rec.stars ? ' quiet' : ''}" href="#lesson-${esc(l.id)}">${act && act.on && act.lesson === l.id ? 'Continue' : rec.stars ? 'Play again' : 'Start'}</a>` : '<span class="lock">Finish the lesson above first</span>'}</li>`;
-      }).join('')}</ol></div></section>`;
+    const act = store.get('active', 'lesson'), rec = l => store.get('lesson', l.id) || {};
+    el.innerHTML = `${top(g.name, 'home')}<section class="banner">${guideArt(g.id, g.piece)}<p>${esc(g.about)}</p></section>
+      <ol class="trail">${g.lessons.map((l, i) => {
+        const n = rec(l).stars, open = i === 0 || g.free || rec(g.lessons[i - 1]).stars || n, live = act && act.on && act.lesson === l.id;
+        return `<li class="${open ? n ? 'done' : 'open' : 'shut'}">${i < g.lessons.length - 1 ? '<svg class="step" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0C0 60 100 40 100 100"/></svg>' : ''}<span class="stop" aria-hidden="true">${n ? ico('check') : open ? i + 1 : ico('lock')}</span>
+          <div class="card"><div><h2>${esc(l.name)}</h2><p>${esc(l.idea)}</p></div>${n ? stars(n) : ''}${open ? `<a class="btn${n ? ' quiet' : ''}" href="#lesson-${esc(l.id)}">${live ? 'Continue' : n ? 'Play again' : 'Start'}</a>` : '<span class="lock">Opens after the one above</span>'}</div></li>`;
+      }).join('')}</ol>`;
+  };
+
+  // ---- play ----------------------------------------------------------------
+  screens.play = (arg, el) => {
+    const live = store.list('active').filter(a => a.on && a.game && a.type !== 'lesson').sort((a, b) => b.t - a.t);
+    const met = EVENTS.filter((e, i) => i === 0 || eventOpen(store, i).open).flatMap(e => e.field);
+    el.innerHTML = `${top('Play')}
+      ${live.map(a => `<a class="card going" href="#game-${a.type}">${face(a.game.opp.look)}<span><b>${esc(a.game.opp.name)} is waiting</b><em>${a.type === 'event' ? esc(EVENTS.find(e => e.id === a.event).name) : 'Friendly game'}, move ${Math.floor(a.game.log.length / 2) + 1}</em></span><i class="btn">Continue</i></a>`).join('')}
+      <a class="card friend" href="#friendly"><span class="stack">${met.slice(-3).map(id => face(PLAYERS[id].look)).join('')}</span><span><b>Play a friendly game</b><em>No rating at stake, with hints and takebacks.</em></span>${ico('next')}</a>
+      <h2>Events</h2><p class="dim">Three games against three people. Finish lessons to get invited, win a medal to reach the next one.</p>
+      <ol class="cards">${EVENTS.map((e, i) => {
+        const o = eventOpen(store, i), rec = store.get('event', e.id) || {}, boss = PLAYERS[e.field[2]], run = rec.run;
+        const note = !o.open ? (o.lessons ? `${plural(o.lessons, 'more lesson')} to go` : `Win a medal at ${o.prev.name}`) : run && run.results.length < 3 && run.results.length ? `Round ${run.results.length + 1} is next` : rec.medal ? 'Play again' : 'You are invited';
+        return `<li class="${o.open ? 'open' : 'shut'}"><a href="#event-${e.id}"><span class="pic">${eventArt(e.id)}${rec.medal ? MEDAL(rec.medal) : ''}</span>${face(boss.look)}<b>${esc(e.name)}</b><span class="host">${esc(boss.name)}, ${boss.rating}</span><em>${o.open ? '' : ico('lock')}${esc(note)}</em></a></li>`;
+      }).join('')}</ol>`;
   };
 
   // ---- events --------------------------------------------------------------
   const mark = v => v === undefined ? '' : v === .5 ? '½' : String(v);
   screens.event = (id, el) => {
     const i = EVENTS.findIndex(e => e.id === id), e = EVENTS[i];
-    if (!e) return void go('home');
+    if (!e) return void go('play');
     const o = eventOpen(store, i);
     let rec = store.get('event', id) || {};
     const run = rec.run || { seed: 1, results: [] }, c = chart(e, run.results, run.seed), act = store.get('active', 'event');
     const live = act && act.on && act.event === id, n = run.results.length;
     const who = x => x === 'you' ? 'You' : PLAYERS[x].name;
-    const end = c.done ? (c.medal ? `${MEDALS[c.medal]} medal. You finished ${['', 'first', 'second', 'third'][c.place]}.` : 'No medal this time. Your biggest mistakes are now waiting as puzzles. Practise, then come back.') : '';
-    el.innerHTML = `<section class="hero small"><div class="in"><div class="lead"><a class="back" href="#home">Back</a><h1>${esc(e.name)}</h1>
-        <p>${!o.open ? (o.lessons ? `Finish ${plural(o.lessons, 'more lesson')} to get your invitation.` : `Win a medal at ${esc(o.prev.name)} first.`) : end || 'Four players, three rounds. Top three win a medal. These games are rated, so there are no hints or takebacks.'}</p>
-        ${o.open ? (c.done ? '<button class="btn go" id="again">Play it again</button>' : `<button class="btn go" id="round">${live ? 'Continue' : 'Play'} round ${n + 1} against ${esc(PLAYERS[e.field[n]].name)}</button>`) : ''}</div>${c.medal ? MEDAL(c.medal) : ''}</div></section>
-      <section class="band"><div class="in"><div class="scroll"><table class="chart"><caption>Wall chart</caption><thead><tr><th scope="col">Player</th><th scope="col">Rating</th>${c.rows.map(r => `<th scope="col" class="n">${esc(r.id === 'you' ? 'You' : who(r.id).split(' ')[0])}</th>`).join('')}<th scope="col" class="n">Points</th></tr></thead>
-        <tbody>${c.rows.map(r => `<tr class="${r.id === 'you' ? 'you' : ''}"><th scope="row" class="name"><div>${r.id === 'you' ? '' : face(PLAYERS[r.id].look)}<span>${esc(who(r.id))}</span></div></th><td>${r.id === 'you' ? store.rating() : PLAYERS[r.id].rating}</td>${c.rows.map(q => `<td class="n${q.id === r.id ? ' x' : ''}">${q.id === r.id ? '' : mark(r.cell[q.id])}</td>`).join('')}<td class="n pts">${r.pts}</td></tr>`).join('')}</tbody></table></div>
-        <div class="boss">${face(PLAYERS[e.field[2]].look)}<p><b>${esc(PLAYERS[e.field[2]].name)}</b><br>${esc(PLAYERS[e.field[2]].tag)}. Waiting for you in round 3.</p></div></div></section>`;
+    const end = c.done ? (c.medal ? `${MEDALS[c.medal]} medal. You finished ${['', 'first', 'second', 'third'][c.place]}.` : 'No medal this time. Your biggest slips are waiting as puzzles. Come back whenever you like.') : '';
+    el.innerHTML = `${top(e.name, 'play')}<section class="banner ev ${o.open ? '' : 'shut'}">${eventArt(id)}<div><p>${!o.open ? (o.lessons ? `Finish ${plural(o.lessons, 'more lesson')} to get your invitation.` : `Win a medal at ${esc(o.prev.name)} first.`) : end || 'Four players, three rounds. The top three win a medal. These games are rated, so there are no hints or takebacks.'}</p>
+        ${o.open ? (c.done ? '<button class="btn go" id="again">Play it again</button>' : `<button class="btn go" id="round">${live ? 'Continue' : 'Play'} round ${n + 1} against ${esc(PLAYERS[e.field[n]].name)}</button>`) : ''}</div>${c.medal ? MEDAL(c.medal) : ''}</section>
+      <section class="card"><div class="scroll"><table class="chart"><caption>Scores</caption><thead><tr><th scope="col">Player</th><th scope="col">Rating</th>${c.rows.map(r => `<th scope="col" class="n">${esc(r.id === 'you' ? 'You' : who(r.id).split(' ')[0])}</th>`).join('')}<th scope="col" class="n">Points</th></tr></thead>
+        <tbody>${c.rows.map(r => `<tr class="${r.id === 'you' ? 'you' : ''}"><th scope="row" class="name"><div>${r.id === 'you' ? catFace('awake') : face(PLAYERS[r.id].look)}<span>${esc(who(r.id))}</span></div></th><td>${r.id === 'you' ? store.rating() : PLAYERS[r.id].rating}</td>${c.rows.map(q => `<td class="n${q.id === r.id ? ' x' : ''}">${q.id === r.id ? '' : mark(r.cell[q.id])}</td>`).join('')}<td class="n pts">${r.pts}</td></tr>`).join('')}</tbody></table></div></section>
+      <div class="card boss">${face(PLAYERS[e.field[2]].look)}<p><b>${esc(PLAYERS[e.field[2]].name)}</b><br>${esc(PLAYERS[e.field[2]].tag)}. Waiting for you in round 3.</p></div>`;
     const b = el.querySelector('#round'), a = el.querySelector('#again');
     if (b) b.onclick = () => {
       if (!live) {
@@ -177,9 +221,9 @@ const App = {};
     const met = EVENTS.filter((e, i) => i === 0 || eventOpen(store, i).open).flatMap(e => e.field);
     let pick = met[Math.min(2, met.length - 1)], side = 'w';
     const draw = () => {
-      el.innerHTML = `<section class="hero small"><div class="in"><div class="lead"><a class="back" href="#home">Back</a><h1>Friendly game</h1><p>Unrated, with hints, takebacks and move-by-move feedback.</p></div></div></section>
-        <section class="band"><div class="in"><h2>Choose an opponent</h2><div class="faces" role="radiogroup" aria-label="Opponent">${met.map(id => `<button role="radio" aria-checked="${id === pick}" data-id="${id}">${face(PLAYERS[id].look)}<b>${esc(PLAYERS[id].name)}</b><span>${PLAYERS[id].rating}</span></button>`).join('')}</div>
-        <div class="row" role="radiogroup" aria-label="Your colour">${[['w', 'Play White'], ['b', 'Play Black']].map(([v, t]) => `<button class="chip" role="radio" aria-checked="${v === side}" data-side="${v}">${t}</button>`).join('')}<button class="btn go" id="start">Start the game</button></div></div></section>`;
+      el.innerHTML = `${top('Friendly game', 'play')}<p class="dim">Who would you like to sit down with?</p>
+        <div class="faces" role="radiogroup" aria-label="Opponent">${met.map(id => `<button class="card" role="radio" aria-checked="${id === pick}" data-id="${id}">${face(PLAYERS[id].look)}<b>${esc(PLAYERS[id].name)}</b><span>${PLAYERS[id].rating}</span></button>`).join('')}</div>
+        <div class="row startbar"><div class="seg" role="radiogroup" aria-label="Your colour">${[['w', 'White'], ['b', 'Black']].map(([v, t]) => `<button role="radio" aria-checked="${v === side}" data-side="${v}">${pieceSvg('p', v === 'w')}${t}</button>`).join('')}</div><button class="btn go" id="start">Start the game</button></div>`;
       el.querySelectorAll('[data-id]').forEach(b => b.onclick = () => { pick = b.dataset.id; draw(); el.querySelector(`[data-id="${pick}"]`).focus(); });
       el.querySelectorAll('[data-side]').forEach(b => b.onclick = () => { side = b.dataset.side; draw(); el.querySelector(`[data-side="${side}"]`).focus(); });
       el.querySelector('#start').onclick = () => { store.put('active', 'friendly', { on: true, type: 'friendly', game: newGame({ opp: PLAYERS[pick], side }) }); go('game-friendly'); };
@@ -213,8 +257,9 @@ const App = {};
   function table(el, slot, S, found) {
     const L = found && found.lesson, off = [];
     let alive = true, ver = 0, browse = null, ahead = null, hint = null, card = { text: '' }, checking = new Set(), auto = 0, review = null;
-    el.innerHTML = `<div class="play"><div class="stage"><div class="who" id="them"></div><div class="bw"><div class="bar" id="bar" role="img"><i></i></div><div id="bd"></div></div><div class="who" id="us"></div></div>
-      <aside class="side"><div class="tabs" role="tablist" ${App.panels.length ? '' : 'hidden'}></div><div class="pane" id="p-main"><div class="card" id="card" aria-live="polite"></div><div id="ctl" class="ctl"></div><div id="goals"></div><div id="moves" class="moves"></div></div></aside></div>`;
+    const home = L ? 'camp-' + found.guide.id : S.type === 'event' ? 'event-' + S.event : 'play';
+    el.innerHTML = `<div class="play"><div class="stage"><div class="head"><a class="round" href="#${esc(home)}" aria-label="Back">${ico('back')}</a><div class="who" id="them"></div></div><div class="bw"><div class="bar" id="bar" role="img"><i></i></div><div id="bd"></div></div><div class="who" id="us"></div></div>
+      <aside class="side"><div class="tabs" role="tablist" ${App.panels.length ? '' : 'hidden'}></div><div class="pane" id="p-main"><div class="talk" id="card" aria-live="polite"></div><div id="ctl" class="ctl"></div><div id="goals"></div><div id="moves" class="moves"></div></div></aside></div>`;
     const q = s => el.querySelector(s);
     const board = Board(q('#bd'), { onMove: m => S.phase === 'guided' ? tryGuided(m) : move(m) });
     const save = () => { const { t, ...x } = S; store.put('active', slot, x); };
@@ -248,8 +293,9 @@ const App = {};
     function say(text, kind, more) { card = { text, kind, ...more }; drawCard(); }
     function drawCard() {
       const c = q('#card');
-      c.className = 'card ' + (card.kind || '');
-      c.innerHTML = `${card.head ? `<h2>${esc(card.head)}</h2>` : ''}${card.html || ''}${card.text ? `<p>${esc(card.text)}</p>` : ''}${hint ? hint.map(h => `<p class="tip">${esc(h.text)}</p>`).join('') : ''}<div class="acts">${(card.acts || []).map((a, i) => `<button class="${a.quiet ? 'btn quiet' : 'btn'}" data-i="${i}">${esc(a.label)}</button>`).join('')}</div>`;
+      c.className = 'talk ' + (card.kind || '');
+      const mood = card.mood || (card.kind === 'yes' ? 'happy' : card.kind === 'dim' ? 'sleep' : 'awake');
+      c.innerHTML = `${catFace(mood)}${card.head ? `<h2>${esc(card.head)}</h2>` : ''}${card.html || ''}${card.text ? `<p>${esc(card.text)}</p>` : ''}${hint ? hint.map(h => `<p class="tip">${esc(h.text)}</p>`).join('') : ''}<div class="acts">${(card.acts || []).map((a, i) => `<button class="${a.quiet ? 'btn quiet' : 'btn'}" data-i="${i}">${esc(a.label)}</button>`).join('')}</div>`;
       c.querySelectorAll('[data-i]').forEach(b => b.onclick = () => card.acts[b.dataset.i].do());
     }
     const buttons = list => { q('#ctl').innerHTML = list.map((a, i) => `<button class="chip" data-i="${i}" ${a.off ? 'disabled' : ''}>${esc(a.label)}</button>`).join(''); q('#ctl').querySelectorAll('button').forEach(b => b.onclick = () => list[b.dataset.i].do(b)); };
@@ -275,7 +321,7 @@ const App = {};
     function guided() {
       if (!alive) return;
       hint = null; board.mark({}); board.arrows([]);
-      buttons([{ label: 'Restart', do: () => { Object.assign(S, { i: 0, first: 0, helped: {}, begun: false }); save(); guided(); } }, { label: 'Skip to the live game', do: live }]);
+      buttons([{ label: 'Restart', do: () => { Object.assign(S, { i: 0, first: 0, helped: {}, begun: false }); save(); guided(); } }, { label: 'Skip to the game', do: live }]);
       if (!S.begun) {
         showGuided(false, true);
         return say(L.guided.intro, '', { head: L.guided.title, html: `<p class="idea">${esc(L.idea)}</p>`, acts: [{ label: 'Begin', do: () => { S.begun = true; save(); guided(); } }] });
@@ -284,7 +330,7 @@ const App = {};
       const o = item(S.i);
       if (o.ask) { showGuided(true); return ask(o); }
       showGuided(false);
-      if (!card.keep) say('Watch the next moves.', 'dim');
+      if (!card.keep) say('Watch the next moves.', 'dim', { mood: 'awake' });
       later(() => { S.i++; save(); const cap = o.m.includes('x'); showGuided(false); tock(cap ? 'cap' : ''); if (o.say) say(o.say, '', { head: o.m, acts: [{ label: 'Continue', do: guided }] }); else guided(); }, 700);
     }
     function ask(o) {
@@ -326,7 +372,7 @@ const App = {};
     function guidedEnd() {
       const n = L.guided.moves.filter(x => x.ask).length;
       showGuided(false, true); tock('win');
-      say('', 'yes', { head: `${S.first} of ${n} found on the first try`, html: `<ul class="pts">${L.points.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`, acts: [{ label: 'Play the live game', do: live }, { label: 'Again', quiet: true, do: () => { Object.assign(S, { i: 0, first: 0, helped: {}, begun: true }); save(); guided(); } }] });
+      say('', 'yes', { head: `${S.first} of ${n} found on the first try`, html: `<ul class="pts">${L.points.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`, acts: [{ label: 'Now play it for real', do: live }, { label: 'Again', quiet: true, do: () => { Object.assign(S, { i: 0, first: 0, helped: {}, begun: true }); save(); guided(); } }] });
     }
     function live() {
       clearTimeout(auto); ver++;
@@ -402,8 +448,8 @@ const App = {};
       people(); browse = null;
       const g = G();
       if (g.over) { draw(true); return showReview(); }
-      if (!g.log.length) say(L ? L.live.brief : g.rated ? 'Good luck. You can look at the mistakes afterwards.' : 'Play your game. Each of your moves gets feedback.', '', { head: L ? 'Live game' : `Against ${g.opp.name}` });
-      else say('Welcome back. Your game is where you left it.', 'dim');
+      if (!g.log.length) say(L ? L.live.brief : g.rated ? 'Good luck. You can look at the mistakes afterwards.' : 'Play your game. Each of your moves gets feedback.', '', { head: L ? 'Your game' : `Against ${g.opp.name}` });
+      else say('Welcome back. Your game is just as you left it.', 'dim', { mood: 'awake' });
       turn(true);
     }
     const busy = t => { const b = q('#busy'); if (b) b.textContent = t; };
@@ -511,23 +557,23 @@ const App = {};
           }
         }
       });
-      if (won || (L && g.sum.stars === 3)) tock('win');
+      if (won || (L && g.sum.stars === 3)) { tock('win'); if (alive) flutter(); }
       S.on = false; save();
       if (!alive || my !== ver) return;
       people(); draw(true); showReview();
     }
     function showReview() {
       const g = G(), s = g.sum || {}, worst = s.worst >= 0 ? g.log[s.worst] : null;
-      const head = L ? ['', 'Lesson finished', 'Well played', 'Full marks'][s.stars || 1] : { win: 'You won', draw: 'Draw', loss: 'You lost' }[g.result];
+      const head = L ? ['', 'Nicely done', 'Well played', 'Wonderful'][s.stars || 1] : { win: 'You won', draw: 'Draw', loss: 'You lost' }[g.result];
       const acts = [];
       if (worst) acts.push({ label: 'See the key moment', do: () => { browse = s.worst; draw(); board.mark({ [worst.uci.slice(0, 2)]: 'bad' }); board.arrows([{ from: worst.uci.slice(0, 2), to: worst.uci.slice(2, 4), kind: 'no' }, { from: worst.best.uci.slice(0, 2), to: worst.best.uci.slice(2, 4) }]);
         say(worst.text, 'miss', { head: `You played ${worst.san}`, acts: [{ label: 'Play on from here', do: () => retry(s.worst) }, { label: 'Back to the review', quiet: true, do: () => peek(g.log.length) }] }); } });
       if (L) {
         const nx = found.guide.lessons[found.i + 1];
-        acts.push({ label: nx ? 'Next lesson' : 'Back to the guide', quiet: !!worst, do: () => go(nx ? 'lesson-' + nx.id : 'camp-' + found.guide.id) }, { label: 'Play it again', quiet: true, do: () => { S.on = true; review = null; live(); } });
-      } else if (S.type === 'event') acts.push({ label: 'To the wall chart', quiet: !!worst, do: () => go('event-' + S.event) });
+        acts.push({ label: nx ? 'Next lesson' : 'Back to the lessons', quiet: !!worst, do: () => go(nx ? 'lesson-' + nx.id : 'camp-' + found.guide.id) }, { label: 'Play it again', quiet: true, do: () => { S.on = true; review = null; live(); } });
+      } else if (S.type === 'event') acts.push({ label: 'See the scores', quiet: !!worst, do: () => go('event-' + S.event) });
       else acts.push({ label: 'New game', quiet: !!worst, do: () => go('friendly') });
-      const html = `${L ? stars(s.stars || 1) : ''}<dl class="sum">${s.acc === null || s.acc === undefined ? '' : `<div><dt>Accuracy</dt><dd>${s.acc}%</dd></div>`}<div><dt>Mistakes</dt><dd>${(s.mistake || 0) + (s.blunder || 0)}</dd></div><div><dt>XP</dt><dd>+${s.xp || 0}</dd></div>${s.rating ? `<div><dt>Rating</dt><dd>${s.rating[1]} <small>${s.rating[1] >= s.rating[0] ? '+' : '−'}${Math.abs(s.rating[1] - s.rating[0])}</small></dd></div>` : ''}</dl>`;
+      const html = `${L ? stars(s.stars || 1) : ''}${g.result === 'win' || s.stars === 3 ? cat('happy') : ''}<dl class="sum">${s.acc === null || s.acc === undefined ? '' : `<div><dt>Accuracy</dt><dd>${s.acc}%</dd></div>`}<div><dt>Mistakes</dt><dd>${(s.mistake || 0) + (s.blunder || 0)}</dd></div><div><dt>XP</dt><dd>+${s.xp || 0}</dd></div>${s.rating ? `<div><dt>Rating</dt><dd>${s.rating[1]} <small>${s.rating[1] >= s.rating[0] ? '+' : '−'}${Math.abs(s.rating[1] - s.rating[0])}</small></dd></div>` : ''}</dl>`;
       review = { show: () => say([g.why, worst ? '' : 'No big mistakes. Step through the moves to see the notes.'].filter(Boolean).join(' '), g.result === 'loss' ? '' : 'yes', { head, html, acts }) };
       review.show(); changed();
     }
@@ -558,18 +604,20 @@ const App = {};
     store.put('daily', d, { pid: z.id, done: false });
     return z;
   }
-  function puzzleBox(el, daily) {
-    let z = dailyPuzzle(), k = 0, tips = 0, tries = 0, alive = true, lock = false, isDaily = daily;
-    el.innerHTML = '<div class="bd"></div><div class="ptext" aria-live="polite"></div><div class="row"></div>';
-    const board = Board(el.children[0], { onMove: play }), text = el.children[1], row = el.children[2];
+  /* A puzzle on the board in box, with its words and buttons in side. after() runs once one is solved. */
+  function puzzleBox(box, side_, after) {
+    let z = dailyPuzzle(), k = 0, tips = 0, tries = 0, alive = true, lock = false, isDaily = true;
+    side_.innerHTML = '<span class="pal"></span><h2></h2><div class="ptext" aria-live="polite"></div><div class="row"></div>';
+    const board = Board(box, { onMove: play }), [pal, name, text, row] = side_.children;
     let p, side, last;
     const show = (on, still) => board.show({ fen: C.fen(p), moves: on ? legalUci(p) : [], flip: side === 1, last, check: checkSq(p), still });
-    const speak = (t, kind) => { text.className = 'ptext ' + (kind || ''); text.textContent = t; };
+    const speak = (t, kind) => { side_.className = 'talk ' + (kind || ''); text.textContent = t; const m = kind === 'yes' ? 'happy' : 'awake'; if (pal.dataset.m !== m) { pal.dataset.m = m; pal.innerHTML = catFace(m); } };
     function load() {
       p = C.parse(z.fen); side = p.turn; k = 0; tips = 0; tries = 0; last = null; board.mark({}); board.arrows([]);
       const rec = isDaily ? store.get('daily', today()) : store.get('puzzle', z.id), done = rec && rec.done && isDaily;
+      name.textContent = isDaily ? 'Today’s puzzle' : z.own ? 'One of your own' : 'Another puzzle';
       show(!done, true);
-      speak(done ? 'Solved for today. Come back tomorrow, or keep practising.' : `${side ? 'Black' : 'White'} to move. ${z.own ? `From your game: you played ${z.played} here. Find something better.` : 'Find the best move.'}`, done ? 'yes' : '');
+      speak(done ? 'Solved for today. Come back tomorrow, or stay for another.' : `${side ? 'Black' : 'White'} to move. ${z.own ? `From your game: you played ${z.played} here. Find something better.` : 'Find the best move.'}`, done ? 'yes' : '');
       tools(done);
     }
     function tools(done) {
@@ -613,37 +661,67 @@ const App = {};
       const q = C.fromUci(p, rep); tock(); C.make(p, q); last = rep; k++; board.mark({}); show(true);
     }
     function solved(san) {
-      tock('win');
+      tock('win'); flutter();
       const first = isDaily && !(store.get('daily', today()) || {}).done;
       reward(() => {
         if (first) store.put('daily', today(), { pid: z.id, done: true });
         if (z.own || !store.get('puzzle', z.id)) { const { id, t, ...x } = z; store.put('puzzle', z.id, z.own ? { ...x, done: true } : { done: true }); }
       });
       speak(first ? `Solved with ${san}. +20 XP, and your streak is ${plural(store.streak(today()), 'day')}.` : `Solved with ${san}.`, 'yes');
-      tools(true);
+      tools(true); after();
     }
     load();
     return () => { alive = false; };
   }
 
-  // ---- record --------------------------------------------------------------
-  screens.record = (arg, el) => {
-    const s = summary(store, GUIDES, today()), tr = store.rating('track').slice(-40), lv = store.level(s.xp), games = store.list('game').filter(g => g.opp).sort((a, b) => b.t - a.t).slice(0, 12);
-    const lo = Math.min(...tr) - 20, hi = Math.max(...tr) + 20, pt = (v, i) => `${tr.length < 2 ? 50 : i / (tr.length - 1) * 100},${36 - (v - lo) / (hi - lo) * 32}`;
-    el.innerHTML = `<section class="hero small"><div class="in"><div class="lead"><h1>Your record</h1><p>${titleFor(s.rating)}, rated ${s.rating}. Level ${lv} with ${s.xp} XP. Ratings here are only for this game.</p></div>
-        ${tr.length > 1 ? `<figure class="graph"><svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><polyline points="${tr.map(pt).join(' ')}"/></svg><figcaption>Rating over your last ${plural(tr.length - 1, 'rated game')}: from ${tr[0]} to ${tr[tr.length - 1]}</figcaption></figure>` : ''}</div></section>
-      <section class="band"><div class="in"><h2>Badges</h2><ul class="badges">${BADGES.map(b => { const g = store.get('badge', b.id); return `<li class="${g ? 'got' : ''}"><i>${STAR(!!g)}</i><b>${esc(b.name)}</b><span>${esc(b.text)}</span></li>`; }).join('')}</ul></div></section>
-      <section class="band"><div class="in two"><div><h2>Recent games</h2>${games.length ? `<ul class="games">${games.map(g => `<li><b class="${g.result}">${{ win: 'Won', draw: 'Drew', loss: 'Lost' }[g.result]}</b><span>${esc(g.name)}, ${g.opp}</span><em>${g.rated ? 'Rated' : 'Friendly'}${g.acc ? `, ${g.acc}% accuracy` : ''}</em></li>`).join('')}</ul>` : '<p>Your games against rivals show up here.</p>'}</div>
-        <div><h2>Settings</h2><label class="field" for="nm">Your name<input id="nm" maxlength="24" autocomplete="off" value="${esc(setting('name'))}"></label>
-          <label class="sw"><input type="checkbox" id="snd" ${setting('sound') ? 'checked' : ''}>Sound</label><label class="sw"><input type="checkbox" id="brr" ${setting('bar') ? 'checked' : ''}>Evaluation bar in training games</label>
-          <h3>Board</h3><div class="row" role="radiogroup" aria-label="Board colours">${THEMES.map(([id, n, l]) => `<button class="chip th" role="radio" data-th="${id}" aria-checked="${document.body.dataset.board === id}" ${l > lv ? 'disabled' : ''}><i data-sw="${id}"></i>${n}${l > lv ? ` (level ${l})` : ''}</button>`).join('')}</div>
-          <h3>Move your progress</h3><p>${esc(App.saveNote)}</p><div class="row"><button class="chip" id="copy">Copy save code</button><button class="chip" id="paste">Load a save code</button></div>
-          <div id="io" hidden><label class="field" for="code">Save code<textarea id="code" rows="4" spellcheck="false"></textarea></label><button class="btn" id="load">Load it</button></div><p id="iomsg" aria-live="polite"></p></div></div></section>`;
+  screens.puzzles = (arg, el) => {
+    el.innerHTML = `${top('Puzzles')}<div class="pzl"><div class="frame"><div id="pz"></div></div><div class="side"><div class="talk" id="pzs"></div><div class="card" id="pzw"></div><div class="card own" id="pzo"></div></div></div>`;
+    const more = () => {
+      const n = store.streak(today()), own = store.list('puzzle').filter(p => p.own), left = own.filter(p => !p.done).length;
+      el.querySelector('#pzw').innerHTML = `<h3>${n ? `${plural(n, 'day')} in a row` : 'Your week'}</h3>${week()}`;
+      el.querySelector('#pzo').innerHTML = `<h3>From your own games</h3><p>${left ? `${plural(left, 'position')} you can play better now. They turn up here, one at a time.` : own.length ? 'All caught up. New ones appear after your next games.' : 'When a game goes wrong, the moment comes back here as a puzzle.'}</p>`;
+    };
+    more();
+    return puzzleBox(el.querySelector('#pz'), el.querySelector('#pzs'), more);
+  };
+
+  // ---- trophies ------------------------------------------------------------
+  function graph(tr) {
+    const lo = Math.min(...tr) - 15, hi = Math.max(...tr) + 15, X = i => i / (tr.length - 1) * 100, Y = v => 100 - (v - lo) / (hi - lo) * 100, end = tr.length - 1;
+    return `<figure class="graph"><div class="plot" data-x="${end}"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="M0 100L${tr.map((v, i) => `${X(i)} ${Y(v)}`).join('L')}L100 100z"/><polyline points="${tr.map((v, i) => `${X(i)},${Y(v)}`).join(' ')}"/></svg><i class="pin" style="left:100%;top:${Y(tr[end])}%"></i><span class="tip" hidden></span></div><figcaption>${plural(end, 'rated game')}, from ${tr[0]} to ${tr[end]}</figcaption></figure>`;
+  }
+  function traceGraph(el, tr) {
+    const plot = el.querySelector('.plot'), pin = el.querySelector('.pin'), tip = el.querySelector('.tip'), lo = Math.min(...tr) - 15, hi = Math.max(...tr) + 15, end = tr.length - 1;
+    const at = i => { pin.style.left = i / end * 100 + '%'; pin.style.top = 100 - (tr[i] - lo) / (hi - lo) * 100 + '%'; };
+    plot.onpointermove = e => { const r = plot.getBoundingClientRect(), i = Math.max(0, Math.min(end, Math.round((e.clientX - r.left) / r.width * end))); at(i); tip.hidden = false; tip.textContent = `${tr[i]}${i ? `, game ${i}` : ', start'}`; tip.style.left = Math.max(12, Math.min(88, i / end * 100)) + '%'; };
+    plot.onpointerleave = () => { at(end); tip.hidden = true; };
+  }
+  screens.trophies = (arg, el) => {
+    const s = summary(store, GUIDES, today()), tr = store.rating('track').slice(-40), L = levelBits(), games = store.list('game').filter(g => g.opp).sort((a, b) => b.t - a.t).slice(0, 12), nt = TITLES.find(t => t[0] > s.rating), got = BADGES.filter(b => store.get('badge', b.id)).length;
+    el.innerHTML = `${top('Trophies')}
+      <div class="pair"><section class="card rating"><div><h2>${titleFor(s.rating)}</h2><strong>${s.rating}</strong><p>${nt ? `${nt[0] - s.rating} points to ${esc(nt[1])}. ` : ''}Ratings here belong to this game only.</p></div>${tr.length > 1 ? graph(tr) : `<div class="calm">${cat('sleep')}<p>Play an event game and your rating starts to move.</p></div>`}</section>
+        <section class="card tally"><h2>So far</h2><dl><div>${STAR(true)}<dd>${s.stars}</dd><dt>of 72 stars</dt></div><div>${MEDAL(s.medals ? 3 : 0).replace(/role="img" aria-label="[^"]*"/, 'aria-hidden="true"')}<dd>${s.medals}</dd><dt>of 6 medals</dt></div><div>${paw(true)}<dd>${s.streak}</dd><dt>day streak</dt></div></dl><b>Level ${L.lv}</b><span class="fill"><i style="--w:${L.part}%"></i></span><em>${L.left} XP to level ${L.lv + 1}</em></section></div>
+      <h2>Keepsakes <small>${got} of ${BADGES.length}</small></h2><ul class="shelf">${BADGES.map(b => { const g = store.get('badge', b.id); return `<li class="${g ? 'got' : ''}">${badgeIcon(b.id)}<b>${esc(b.name)}</b><span>${esc(b.text)}</span><span class="sr">${g ? 'Earned' : 'Not earned yet'}</span></li>`; }).join('')}</ul>
+      <h2>Recent games</h2>${games.length ? `<ul class="games card">${games.map(g => `<li><b class="${g.result}">${{ win: 'Won', draw: 'Drew', loss: 'Lost' }[g.result]}</b><span>${esc(g.name)}, ${g.opp}</span><em>${g.rated ? 'Rated' : 'Friendly'}${g.acc ? `, ${g.acc}% accuracy` : ''}</em></li>`).join('')}</ul>` : '<p class="card empty">Your games against other players show up here.</p>'}`;
+    if (tr.length > 1) traceGraph(el, tr);
+  };
+
+  // ---- settings ------------------------------------------------------------
+  screens.settings = (arg, el) => {
+    const lv = store.level(store.xp());
+    el.innerHTML = `${top('Settings')}<div class="prefs"><div>
+      <section class="card"><h2>You</h2><label class="field" for="nm">Your name<input id="nm" maxlength="24" autocomplete="off" value="${esc(setting('name'))}"></label>
+        <label class="sw">Sound<input type="checkbox" role="switch" id="snd" ${setting('sound') ? 'checked' : ''}></label><label class="sw">Show who is ahead beside the board<input type="checkbox" role="switch" id="brr" ${setting('bar') ? 'checked' : ''}></label></section>
+      <section class="card"><h2>Light</h2><p>Follow your device, or choose the light you like.</p><div class="seg" role="radiogroup" aria-label="Light">${[['auto', 'Automatic', 'auto'], ['day', 'Day', 'sun'], ['night', 'Lamplight', 'moon']].map(([v, t, i]) => `<button role="radio" data-look="${v}" aria-checked="${setting('look') === v}">${ico(i)}${t}</button>`).join('')}</div></section>
+      </div><div><section class="card"><h2>Board</h2><div class="boards" role="radiogroup" aria-label="Board colours">${THEMES.map(([id, n, l]) => `<button role="radio" data-th="${id}" aria-checked="${document.body.dataset.board === id}" ${l > lv ? 'disabled' : ''}><i data-sw="${id}">${pieceSvg('n', true)}${pieceSvg('n', false)}</i><b>${n}</b><span>${l > lv ? `Level ${l}` : ''}</span></button>`).join('')}</div></section>
+      <section class="card"><h2>Move your progress</h2><p>${esc(App.saveNote)}</p><div class="row"><button class="btn quiet" id="copy">Copy save code</button><button class="btn quiet" id="paste">Load a save code</button></div>
+        <div id="io" hidden><label class="field" for="code">Save code<textarea id="code" rows="4" spellcheck="false"></textarea></label><button class="btn" id="load">Load it</button></div><p id="iomsg" aria-live="polite"></p></section></div></div>`;
     const $ = i => el.querySelector('#' + i), msg = t => { $('iomsg').textContent = t; };
+    const pick = (attr, key) => el.querySelectorAll(`[data-${attr}]`).forEach(b => b.onclick = () => { setSetting(key, b.dataset[attr]); el.querySelectorAll(`[data-${attr}]`).forEach(x => x.setAttribute('aria-checked', x === b)); });
     $('nm').onchange = e => setSetting('name', e.target.value.trim());
-    $('snd').onchange = e => setSetting('sound', e.target.checked);
+    $('snd').onchange = e => { setSetting('sound', e.target.checked); tock(); };
     $('brr').onchange = e => setSetting('bar', e.target.checked);
-    el.querySelectorAll('[data-th]').forEach(b => b.onclick = () => { setSetting('theme', b.dataset.th); el.querySelectorAll('[data-th]').forEach(x => x.setAttribute('aria-checked', x === b)); });
+    pick('look', 'look'); pick('th', 'theme');
     $('copy').onclick = async () => { const t = store.dump(); try { await navigator.clipboard.writeText(t); msg('Copied. Paste it into the app on your other device.'); } catch (e) { $('io').hidden = false; $('code').value = t; $('code').select(); msg('Copy the code from the box.'); } };
     $('paste').onclick = () => { $('io').hidden = false; $('code').value = ''; $('code').focus(); };
     $('load').onclick = () => { try { store.restore($('code').value.trim()); dress(); route(); toast('Progress loaded', 'It was merged with what was already here.'); } catch (e) { msg('That does not look like a save code from this app. Nothing was changed.'); } };
@@ -653,8 +731,10 @@ const App = {};
     store, core: C, feedback: F, engine, esc, toast, go, route, reward, today, startPos, findLesson, guideCard, stars, guideSources: [() => GUIDES], menus: [], panels: [], saveNote: 'Progress is saved in this browser. Use a save code to take it to another one.',
     addMenu: m => App.menus.push(m), addPanel: p => App.panels.push(p), addScreen: (k, f) => { screens[k] = f; },
     start() {
+      document.getElementById('nav').innerHTML = TABS.map(([id, n]) => `<a href="#${id}" data-tab="${id}">${ico(id)}<span>${n}</span></a>`).join('');
+      matchMedia('(prefers-color-scheme: dark)').addEventListener('change', dress);
       dress();
-      store.on(() => { dress(); if (/^(home|camp|event|record)?(-|$)/.test(location.hash.slice(1))) { if (!document.activeElement || !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) route(); } });
+      store.on(() => { dress(); if (/^(home|camp|play|event|puzzles|trophies|record|settings)?(-|$)/.test(location.hash.slice(1))) { if (!document.activeElement || !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) route(); } });
       addEventListener('hashchange', route);
       addEventListener('pagehide', () => store.flush());
       route();

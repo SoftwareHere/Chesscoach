@@ -61,7 +61,7 @@ function Board(el, opt) {
       const a = s.last.slice(0, 2), b = s.last.slice(2, 4), art = cells[b].lastElementChild.firstElementChild;
       if (art && old[a] && !now[a] && drag !== 'done') {
         const [x0, y0] = xy(a), [x1, y1] = xy(b);
-        art.animate([{ transform: `translate(${(x0 - x1) * 100}%,${(y0 - y1) * 100}%)` }, { transform: 'none' }], { duration: 170, easing: 'ease-out' });
+        art.animate([{ transform: `translate(${(x0 - x1) * 100}%,${(y0 - y1) * 100}%)` }, { transform: 'none' }], { duration: 240, easing: 'cubic-bezier(.3,.8,.3,1)' });
       }
     }
     drag = null;

@@ -24,14 +24,14 @@ const BOOKS = {
 };
 
 const PLAYERS = {
-  pip: { name: 'Pip Okafor', rating: 750, style: 'tricky', tag: 'Sets a trap every third move', look: { skin: '#8a5636', hair: '#1f1417', cut: 'puff', top: '#ffd92e', wear: 'hood' } },
+  pip: { name: 'Pip Okafor', rating: 750, style: 'tricky', tag: 'Sets a trap every third move', look: { skin: '#8a5636', hair: '#1f1417', cut: 'puff', top: '#ecbf5c', wear: 'hood' } },
   marguerite: { name: 'Marguerite Voss', rating: 900, style: 'solid', tag: 'Trades everything, hurries nothing', look: { skin: '#f0c9b0', hair: '#d9d3d6', cut: 'bun', top: '#3f6f8f', wear: 'collar', glasses: 1 } },
   teo: { name: 'Teo Lindqvist', rating: 1050, style: 'pawns', tag: 'Never met a pawn move to regret', look: { skin: '#f3d2bb', hair: '#c98a3a', cut: 'short', top: '#2f8076', wear: 'jumper', beard: 1 } },
-  nadia: { name: 'Nadia Rahimi', rating: 1200, style: 'attack', tag: 'Your king is the plan', look: { skin: '#c98f67', hair: '#2a1216', cut: 'long', top: '#e2543f', wear: 'jacket' } },
+  nadia: { name: 'Nadia Rahimi', rating: 1200, style: 'attack', tag: 'Your king is the plan', look: { skin: '#c98f67', hair: '#2a1216', cut: 'long', top: '#d97b62', wear: 'jacket' } },
   quill: { name: 'Bartholomew Quill', rating: 1350, style: 'solid', tag: 'Has seen your opening before', look: { skin: '#5f3a27', hair: '#8d8a92', cut: 'bald', top: '#4a3f73', wear: 'bow', glasses: 1, beard: 1 } },
-  ilse: { name: 'Ilse Dragan', rating: 1500, style: 'all', tag: 'Reigning champion, four years running', look: { skin: '#f2cdb9', hair: '#6e1431', cut: 'bob', top: '#241019', wear: 'jacket' } },
+  ilse: { name: 'Ilse Dragan', rating: 1500, style: 'all', tag: 'Reigning champion, four years running', look: { skin: '#f2cdb9', hair: '#84414b', cut: 'bob', top: '#54466a', wear: 'jacket' } },
   a1: { name: 'Jonah Pell', rating: 620, style: 'attack', look: { skin: '#eebd9b', hair: '#7a4a2a', cut: 'short', top: '#5a7fb0', wear: 'hood' } },
-  a2: { name: 'Wren Abara', rating: 680, style: 'solid', look: { skin: '#74452c', hair: '#23161a', cut: 'bun', top: '#d56a8a', wear: 'jumper' } },
+  a2: { name: 'Wren Abara', rating: 680, style: 'solid', look: { skin: '#74452c', hair: '#23161a', cut: 'bun', top: '#d68a94', wear: 'jumper' } },
   b1: { name: 'Cass Moreau', rating: 780, style: 'pawns', look: { skin: '#d9a47e', hair: '#3a2220', cut: 'bob', top: '#7d9a4c', wear: 'collar' } },
   b2: { name: 'Otto Brandt', rating: 840, style: 'attack', look: { skin: '#f3d0bd', hair: '#b9b4b8', cut: 'bald', top: '#8a5a34', wear: 'jumper', beard: 1 } },
   c1: { name: 'Suri Nakamura', rating: 920, style: 'tricky', look: { skin: '#efc7a4', hair: '#1a1518', cut: 'long', top: '#7f5bb0', wear: 'hood' } },

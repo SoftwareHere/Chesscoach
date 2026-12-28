@@ -3,22 +3,29 @@
 <head>
 <meta charset="utf-8">
 <title>Chesscoach</title>
-<meta name="description" content="Learn chess by playing it: 24 lessons that are games, a tournament career, daily puzzles and move-by-move feedback.">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A cozy place to learn chess by playing it: lessons that are games, friendly events, daily puzzles and a sleepy cat.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#edf0e2">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Chesscoach">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito:wght@500;600;700;800&display=swap">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="#home">Chesscoach</a>
-  <nav aria-label="Main"><a href="#home">Home</a><a href="#record">Record</a></nav>
-  <a class="lvl" id="lvchip" href="#record"><span id="lv">Level 1</span><i><b id="lvbar"></b></i></a>
+<header class="rail">
+  <a class="logo" href="#home" aria-label="Chesscoach, home"><img src="icon.svg" alt="" width="52" height="52"></a>
+  <nav aria-label="Main" id="nav"></nav>
+  <a class="lvl" id="lvchip" href="#trophies"><span id="lv">Level 1</span><i><b id="lvbar"></b></i></a>
 </header>
 <main id="view" tabindex="-1"></main>
 <div id="toasts" role="status"></div>
 <script src="js/engine.js"></script>
 <script src="js/pieces.js"></script>
+<script src="js/art.js"></script>
 <script src="js/board.js"></script>
 <script src="js/feedback.js"></script>
 <script src="js/store.js"></script>
