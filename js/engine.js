@@ -535,6 +535,7 @@ function ChessCore() {
       if (ply && td >= d && (kind === 1 || (kind === 2 && v >= z) || (kind === 3 && v <= a))) return v;
     }
     const pv = z - a > 1;
+    if (ply && !chk && !pv && d < 4 && Math.abs(z) < MATE - 300) { const e = evaluate(p); if (e - 110 * d >= z) return e; }
     if (nul && !chk && !pv && d > 2 && hasPieces(p) && evaluate(p) >= z) {
       p.stack.push(p.ep, p.h1, p.h2);
       if (p.ep >= 0) { p.h1 ^= E1[p.ep]; p.h2 ^= E2[p.ep]; }
@@ -553,7 +554,7 @@ function ChessCore() {
       let v;
       if (n === 1) v = -negamax(p, d - 1, -z, -a, ply + 1, true);
       else {
-        const cut = quiet && !chk && d > 2 && n > 4 ? (n > 12 ? 2 : 1) : 0;
+        const cut = quiet && !chk && d > 2 && n > 4 && !inCheck(p) ? (n > 12 ? 2 : 1) : 0;
         v = -negamax(p, d - 1 - cut, -a - 1, -a, ply + 1, true);
         if (v > a && cut) v = -negamax(p, d - 1, -a - 1, -a, ply + 1, true);
         if (v > a && v < z) v = -negamax(p, d - 1, -z, -a, ply + 1, true);
@@ -640,7 +641,7 @@ function ChessCore() {
       if (cur.length) { done = cur; depth = d; }
       root.sort((x, y) => rank(done, x) - rank(done, y));
       if (!root.length || (done[0] && Math.abs(done[0].score) > MATE - 300 && MATE - Math.abs(done[0].score) <= d && multi === 1)) break;
-      if (root.length === 1 && d > 5) break;
+      if (root.length === 1 && d > 5 && !o.only) break;
     }
     return {
       depth, nodes,

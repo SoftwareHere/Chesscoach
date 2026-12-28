@@ -64,3 +64,15 @@ test('king and pawn endings are judged exactly', () => {
   assert.equal(wins('k7/8/1K6/P7/8/8/8/8 w - - 0 1'), false);
   assert.equal(wins('8/8/8/8/4p3/4k3/8/4K3 w - - 0 1'), true);
 });
+
+test('a sound sacrifice is seen quickly', () => {
+  const p = C.parse('rnbq1rk1/pp2bppp/4p3/2ppP3/3P3P/2PB1N2/PP3PP1/RNBQK2R w KQ - 0 1');
+  C.make(p, C.fromSan(p, 'Bxh7+'));
+  const r = C.search(p, { depth: 9, time: 20000 });
+  assert.ok(-r.lines[0].score > 200, 'score ' + -r.lines[0].score);
+});
+
+test('a search limited to one move keeps going deeper', () => {
+  const r = C.search(C.parse(C.START), { only: ['e2e4'], depth: 8, time: 20000 });
+  assert.equal(r.depth, 8);
+});

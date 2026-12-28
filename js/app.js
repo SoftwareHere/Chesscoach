@@ -223,7 +223,7 @@ const App = {};
 
     /* What side panels may read and do. */
     const api = {
-      get lesson() { return L; }, get phase() { return S.phase || 'live'; }, get rated() { return !!(S.game && S.game.rated && !S.game.over); }, get review() { return review; },
+      get key() { return L ? L.id : slot; }, get log() { return G() ? G().log : []; }, get lesson() { return L; }, get phase() { return S.phase || 'live'; }, get rated() { return !!(S.game && S.game.rated && !S.game.over); }, get review() { return review; },
       get fen() { return S.phase === 'guided' ? C.fen(guidedPos()) : C.fen(posAt(G(), browse === null ? undefined : browse)); },
       get side() { return S.phase === 'guided' ? L.guided.side : G().side; },
       get moves() { return S.phase === 'guided' ? L.guided.moves.slice(0, S.i).map(x => x.m || x) : G().log.slice(0, browse === null ? undefined : browse).map(m => m.san); },
@@ -446,7 +446,9 @@ const App = {};
       const end = C.ended(p); let cp, back = null;
       if (end) cp = end === 'checkmate' ? C.MATE - 1 : 0;
       else if (top.uci === e.uci) cp = top.score;
-      else { const r = await engine.ask('coach', 'search', { fen: C.fen(p), time: 450, depth: Math.max(6, before.depth) }); back = r.lines[0]; cp = -back.score; }
+      else { const r = await engine.ask('coach', 'search', { fen: C.fen(p), time: 450, depth: Math.max(6, before.depth) }); back = r.lines[0]; cp = -back.score;
+        /* A sacrifice may need a longer look before it is called a mistake. */
+        if (/[x+]/.test(e.san) && F.grade(Math.max(top.score, cp), cp).drop >= .08 && C.see(C.parse(e.fen), C.fromUci(C.parse(e.fen), e.uci)) < 0) { const s = (await engine.ask('panel', 'search', { fen: C.fen(p), time: 2000 })).lines[0]; if (-s.score > cp) { back = s; cp = -s.score; } } }
       if (!g.log.includes(e)) return;
       e.grade = F.grade(Math.max(top.score, cp), cp); e.cp = cp;
       e.best = { uci: top.uci, san: top.san, pv: top.pv.slice(0, 5), score: top.score, mate: top.mate };
