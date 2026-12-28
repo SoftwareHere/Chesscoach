@@ -5,6 +5,7 @@
  *   guideSources   functions returning extra guides, shown after the built-in ones
  *   addMenu({ id, html(), bind(el) })        a card on the Home tab
  *   addScreen(prefix, (rest, el) => void)    a screen for #prefix-rest
+ *   addTab({ id, label, icon })              a main tab after Home, for a screen added with addScreen; showTab(id, on)
  *   addPanel({ id, label, mount(el, api) })  a tab beside the board; mount may return a cleanup function
  *   store.use(adapter)                       mirror saved progress elsewhere
  */
@@ -25,9 +26,13 @@ const App = {};
   const STAR = on => `<svg class="star${on ? ' on' : ''}" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.6l2.9 6.1 6.7.9-4.9 4.6 1.2 6.7-5.9-3.3-5.9 3.3 1.2-6.7L2.4 9.6l6.7-.9z"/></svg>`;
   const stars = n => `<span class="stars" role="img" aria-label="${plural(n, 'star')} of 3">${[1, 2, 3].map(i => STAR(i <= n)).join('')}</span>`;
   const MEDAL = m => `<svg class="medal m${m}" viewBox="0 0 24 24" role="img" aria-label="${MEDALS[m] || 'No'} medal"><path class="rib" d="M7 2h4l2 7H9zM17 2h-4l-2 7h4z"/><circle cx="12" cy="15.5" r="6"/><path class="pip" d="M9.3 15.5l2 2 3.4-3.8"/></svg>`;
-  const TABS = [['home', 'Home'], ['play', 'Play'], ['puzzles', 'Puzzles'], ['trophies', 'Trophies'], ['settings', 'Settings']];
+  const TABS = [['home', 'Home'], ['play', 'Play'], ['puzzles', 'Puzzles'], ['trophies', 'Trophies'], ['options', 'Settings']];
   /* Which tab stays lit on the screens inside it. */
-  const INSIDE = { camp: 'home', lesson: 'home', event: 'play', friendly: 'play', game: 'play' };
+  const INSIDE = { event: 'play', friendly: 'play', game: 'play' }, hidden = new Set();
+  const tabOf = (head, arg) => { if (head === 'camp') return (guides().find(g => g.id === arg) || {}).tab || 'home'; if (head === 'lesson') { const f = findLesson(arg); return f && f.guide.tab || 'home'; } return INSIDE[head] || head; };
+  /* Automatic means the device, or the page around this one if it has set a theme. */
+  const root = document.documentElement;
+  let around = root.dataset.theme || '';
   const THEMES = [['meadow', 'Meadow', 1], ['claret', 'Claret', 1], ['slate', 'Slate', 2], ['walnut', 'Walnut', 3], ['harbour', 'Harbour', 4], ['print', 'Newsprint', 6]];
 
   // ---- small things --------------------------------------------------------
@@ -52,8 +57,8 @@ const App = {};
   function dress() {
     const lv = store.level(store.xp()), th = THEMES.find(t => t[0] === setting('theme'));
     document.body.dataset.board = th && th[2] <= lv ? th[0] : 'meadow';
-    const look = { day: 'light', night: 'dark' }[setting('look')], root = document.documentElement;
-    if (look) root.dataset.theme = look; else delete root.dataset.theme;
+    const look = { day: 'light', night: 'dark' }[setting('look')], want = look || around;
+    if ((root.dataset.theme || '') !== want) { if (want) root.dataset.theme = want; else delete root.dataset.theme; }
     document.querySelector('meta[name=theme-color]').content = getComputedStyle(document.body).backgroundColor;
     const xp = store.xp(), a = store.levelAt(lv), b = store.levelAt(lv + 1);
     document.getElementById('lv').textContent = 'Level ' + lv;
@@ -97,15 +102,16 @@ const App = {};
   function route() {
     if (leave) { leave(); leave = null; }
     const here = location.hash.slice(1) || 'home', [first, ...rest] = here.split('-'), arg = rest.join('-');
-    const head = first === 'record' ? 'trophies' : screens[first] ? first : 'home', fresh = shown !== here;
+    const head = first === 'record' ? 'trophies' : first === 'settings' ? 'options' : screens[first] ? first : 'home', fresh = shown !== here, opening = shown === null;
     shown = here;
     view.className = 's-' + head;
     document.body.classList.toggle('atboard', head === 'lesson' || head === 'game');
     leave = screens[head](arg, view) || null;
-    document.querySelectorAll('#nav a').forEach(a => { if (a.dataset.tab === (INSIDE[head] || head)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    const tab = tabOf(head, arg);
+    document.querySelectorAll('#nav a').forEach(a => { if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     if (!fresh) return;
     view.scrollTop = 0;
-    view.focus({ preventScroll: true });
+    if (!opening) view.focus({ preventScroll: true });
     view.classList.add('enter');
     clearTimeout(settle); settle = setTimeout(() => view.classList.remove('enter'), 1100);
   }
@@ -166,7 +172,7 @@ const App = {};
     const g = guides().find(x => x.id === id);
     if (!g) return void go('home');
     const act = store.get('active', 'lesson'), rec = l => store.get('lesson', l.id) || {};
-    el.innerHTML = `${top(g.name, 'home')}<section class="banner">${guideArt(g.id, g.piece)}<p>${esc(g.about)}</p></section>
+    el.innerHTML = `${top(g.name, g.tab || 'home')}<section class="banner">${guideArt(g.id, g.piece)}<p>${esc(g.about)}</p></section>
       <ol class="trail">${g.lessons.map((l, i) => {
         const n = rec(l).stars, open = i === 0 || g.free || rec(g.lessons[i - 1]).stars || n, live = act && act.on && act.lesson === l.id;
         return `<li class="${open ? n ? 'done' : 'open' : 'shut'}">${i < g.lessons.length - 1 ? '<svg class="step" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M0 0C0 60 100 40 100 100"/></svg>' : ''}<span class="stop" aria-hidden="true">${n ? ico('check') : open ? i + 1 : ico('lock')}</span>
@@ -707,7 +713,7 @@ const App = {};
   };
 
   // ---- settings ------------------------------------------------------------
-  screens.settings = (arg, el) => {
+  screens.options = (arg, el) => {
     const lv = store.level(store.xp());
     el.innerHTML = `${top('Settings')}<div class="prefs"><div>
       <section class="card"><h2>You</h2><label class="field" for="nm">Your name<input id="nm" maxlength="24" autocomplete="off" value="${esc(setting('name'))}"></label>
@@ -729,12 +735,14 @@ const App = {};
 
   Object.assign(App, {
     store, core: C, feedback: F, engine, esc, toast, go, route, reward, today, startPos, findLesson, guideCard, stars, guideSources: [() => GUIDES], menus: [], panels: [], saveNote: 'Progress is saved in this browser. Use a save code to take it to another one.',
+    top, addTab: t => { TABS.splice(1, 0, [t.id, t.label]); ICONS[t.id] = t.icon; }, showTab(id, on) { if (on) hidden.delete(id); else hidden.add(id); const a = document.querySelector(`#nav [data-tab="${id}"]`); if (a) a.hidden = !on; },
     addMenu: m => App.menus.push(m), addPanel: p => App.panels.push(p), addScreen: (k, f) => { screens[k] = f; },
     start() {
-      document.getElementById('nav').innerHTML = TABS.map(([id, n]) => `<a href="#${id}" data-tab="${id}">${ico(id)}<span>${n}</span></a>`).join('');
+      document.getElementById('nav').innerHTML = TABS.map(([id, n]) => `<a href="#${id}" data-tab="${id}" ${hidden.has(id) ? 'hidden' : ''}>${ico(id)}<span>${n}</span></a>`).join('');
       matchMedia('(prefers-color-scheme: dark)').addEventListener('change', dress);
+      new MutationObserver(() => { const now = root.dataset.theme || '', mine = { day: 'light', night: 'dark' }[setting('look')]; if (now !== mine) { around = now; dress(); } }).observe(root, { attributes: true, attributeFilter: ['data-theme'] });
       dress();
-      store.on(() => { dress(); if (/^(home|camp|play|event|puzzles|trophies|record|settings)?(-|$)/.test(location.hash.slice(1))) { if (!document.activeElement || !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) route(); } });
+      store.on(() => { dress(); if (/^(home|camp|play|event|puzzles|trophies|record|options|settings)?(-|$)/.test(location.hash.slice(1))) { if (!document.activeElement || !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) route(); } });
       addEventListener('hashchange', route);
       addEventListener('pagehide', () => store.flush());
       route();
